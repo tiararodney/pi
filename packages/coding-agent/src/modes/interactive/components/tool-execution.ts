@@ -110,13 +110,20 @@ export class ToolExecutionComponent extends Container {
 		this.ui = ui;
 		this.cwd = cwd;
 
+		// One leading blank separates the tool block from the prior turn. The
+		// content box carries no vertical padding so the block ends flush too —
+		// uniform one-blank separation on both sides (structure, not decoration).
 		this.addChild(new Spacer(1));
 
 		// Always create all shell variants. contentBox is used for default renderer-based composition.
 		// selfRenderContainer is used when the tool renders its own framing.
 		// contentText is reserved for generic fallback rendering when no tool definition exists.
-		this.contentBox = new Box(1, 1, (text: string) => theme.bg("toolPendingBg", text));
-		this.contentText = new Text("", 1, 1, (text: string) => theme.bg("toolPendingBg", text));
+		// In vt mode the tool block needs no vertical padding (the sentinel marks the
+		// start and a single blank line separates turns); the rich UI keeps paddingY=1
+		// around the colored box. The leading Spacer below handles the top gap.
+		const boxPadY = process.env.PI_VT_TEXT === "1" ? 0 : 1;
+		this.contentBox = new Box(1, boxPadY, (text: string) => theme.bg("toolPendingBg", text));
+		this.contentText = new Text("", 1, boxPadY, (text: string) => theme.bg("toolPendingBg", text));
 		this.contentTextRegion = this.createResultRegion(this.contentText);
 		this.selfRenderContainer = new Container();
 

@@ -213,6 +213,7 @@ import {
 	Theme,
 	type ThemeColor,
 	theme,
+	vtResetTransactions,
 } from "./theme/theme.ts";
 import { InteractiveThemeController } from "./theme/theme-controller.ts";
 import { createInteractiveTui, createInteractiveTuiReference } from "./tui-renderer.ts";
@@ -4481,6 +4482,8 @@ export class InteractiveMode {
 	}
 
 	renderInitialMessages(): void {
+		// Restart transaction numbering at #1 for a full transcript rebuild.
+		vtResetTransactions();
 		const entries = this.sessionManager.buildContextEntries();
 		this.renderSessionEntries(entries, {
 			updateFooter: true,

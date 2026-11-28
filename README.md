@@ -1,3 +1,27 @@
+> EXPERIMENTAL FORK OF PI! This fork optimizes rendering of the coding agent for
+> transactional workflows on plain-text virtual terminals. Enable via
+> `PI_VT_TEXT=1`.
+> 
+> (renders exactly as shown below)
+> ```
+> =TRANSACTION #1======================================
+> USER> Tell me a joke
+> 
+> ASSISTANT> I am German.
+> 
+> =TRANSACTION #2======================================
+> USER> What keymap is configured?
+> 
+> ASSISTANT (THINKING)> The user wants me to determine the current keymap.
+> 
+> ASSISTANT (TOOL bash)> kbdcontrol -d (timeout 10s)
+> 
+> usr/share/syscons/keymaps/german.iso.kbd
+> Took 0.0s
+> 
+> ASSISTANT> The keymap is configured to german.iso.kbd
+> ```
+
 <p align="center">
   <a href="https://pi.dev">
     <img alt="pi logo" src="https://pi.dev/logo-auto.svg" width="128">

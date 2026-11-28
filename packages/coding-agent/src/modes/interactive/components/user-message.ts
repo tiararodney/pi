@@ -4,6 +4,7 @@ import {
 	getMarkdownTheme,
 	isVtMarkdownTheme,
 	theme,
+	vtNextTransaction,
 	vtTurnPrefix,
 } from "../theme/theme.ts";
 import { createMarkdownTransform } from "./markdown-transform.ts";
@@ -33,7 +34,7 @@ export class UserMessageComponent extends Container {
 		timestamp?: string,
 	) {
 		super();
-		this.text = isVtMarkdownTheme(markdownTheme) ? vtTurnPrefix("user") + text : text;
+		this.text = isVtMarkdownTheme(markdownTheme) ? vtTurnPrefix("user", vtNextTransaction()) + text : text;
 		this.markdownTheme = markdownTheme;
 		this.outputPad = outputPad;
 		this.markdownTransformers = markdownTransformers;
@@ -55,7 +56,10 @@ export class UserMessageComponent extends Container {
 			new Markdown(
 				this.text,
 				this.outputPad,
-				1,
+				// In vt mode the user block has no background, so paddingY=1 would just be
+				// a redundant blank line. Match the assistant blocks (paddingY=0) so block
+				// separation is a uniform single blank line everywhere.
+				isVtMarkdownTheme(this.markdownTheme) ? 0 : 1,
 				this.markdownTheme,
 				{
 					color: (content: string) => theme.fg("userMessageText", content),

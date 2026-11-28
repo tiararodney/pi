@@ -1279,8 +1279,27 @@ export function prefixLines(text: string, prefix: string): string {
  *
  * Prose stays bare — only structurally-novel content gets a box.
  */
-export function vtTransactionRule(): string {
-	return "═".repeat(VT_WIDTH);
+/**
+ * Transaction fence: =TRANSACTION #N==========...=
+ * A transaction is the user's request plus the assistant's complete response.
+ * The heavy ASCII rule marks its boundary and carries the transaction number,
+ * so the transcript is indexable — you can point at "transaction #3".
+ */
+export function vtTransactionRule(n: number): string {
+	const label = `=TRANSACTION #${n}`;
+	return label + "=".repeat(Math.max(0, VT_WIDTH - label.length));
+}
+
+let vtTransactionCounter = 0;
+
+/** Next transaction number (1-based). Called once per user turn. */
+export function vtNextTransaction(): number {
+	return ++vtTransactionCounter;
+}
+
+/** Reset the transaction counter (e.g. on session clear). */
+export function vtResetTransactions(): void {
+	vtTransactionCounter = 0;
 }
 
 /**
@@ -1305,13 +1324,14 @@ export function vtTurnLabel(role: "user" | "assistant"): string {
  * once, at the start of a transaction (before USER>). ASSISTANT> opens bare — it
  * is the second turn of the same transaction, so no rule precedes it.
  */
-export function vtTurnPrefix(role: "user" | "assistant"): string {
+export function vtTurnPrefix(role: "user" | "assistant", transaction = 1): string {
 	if (role === "user") {
-		// New transaction: boundary rule, then the user's turn.
-		return `\n${vtTransactionRule()}\n${vtTurnLabel("user")} `;
+		// New transaction: numbered fence, then the user's turn. No leading newline:
+		// block spacing (spacers/padding) already separates it from what came before.
+		return `${vtTransactionRule(transaction)}\n${vtTurnLabel("user")} `;
 	}
-	// Assistant's turn within the current transaction: blank line + speaker prompt.
-	return `\n\n${vtTurnLabel("assistant")} `;
+	// Assistant's turn: the speaker prompt. Block spacing precedes it.
+	return `${vtTurnLabel("assistant")} `;
 }
 
 /** A transaction closes at the next USER> boundary; no trailing rule needed. */
@@ -1329,7 +1349,7 @@ export function vtTurnSuffix(role: "user" | "assistant"): string {
  *   ASSISTANT (ERROR)>    failure...
  */
 export function vtSubTurnPrefix(mode: "thinking" | "error"): string {
-	return `\n\n${theme.bold(`ASSISTANT (${mode.toUpperCase()})>`)} `;
+	return `${theme.bold(`ASSISTANT (${mode.toUpperCase()})>`)} `;
 }
 
 /**
@@ -1339,5 +1359,5 @@ export function vtSubTurnPrefix(mode: "thinking" | "error"): string {
  * lines below the prompt.
  */
 export function vtToolSentinel(toolName: string): string {
-	return `\n${theme.bold(`ASSISTANT (TOOL ${toolName})>`)}`;
+	return theme.bold(`ASSISTANT (TOOL ${toolName})>`) + " ";
 }
