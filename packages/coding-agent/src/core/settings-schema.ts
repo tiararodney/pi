@@ -134,6 +134,12 @@ const ThinkingBudgetsSettingsSchema = thinkingBudgetsSettings();
 
 const MarkdownSettingsSchema = Type.Object({
 	codeBlockIndent: Type.Optional(Type.String({ default: SETTINGS_DEFAULTS.markdown.codeBlockIndent })),
+	/**
+	 * Render markdown and role boundaries with plain-text markers instead of SGR.
+	 * For character-grid terminals (vt(4), serial consoles, `script` logs) where
+	 * italic/dim/truecolor collapse into an undifferentiated wall of text.
+	 */
+	vtText: Type.Optional(Type.Boolean({ default: SETTINGS_DEFAULTS.markdown.vtText })),
 	mermaid: Type.Optional(
 		Type.Union([Type.Literal("off"), Type.Literal("final"), Type.Literal("streaming")], {
 			default: SETTINGS_DEFAULTS.markdown.mermaid,

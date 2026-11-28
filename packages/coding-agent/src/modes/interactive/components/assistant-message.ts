@@ -9,7 +9,14 @@ import {
 	Text,
 } from "@earendil-works/pi-tui";
 import type { MarkdownTransformer } from "../../../core/extensions/types.ts";
-import { getMarkdownTheme, theme } from "../theme/theme.ts";
+import {
+	getMarkdownTheme,
+	isVtMarkdownTheme,
+	startsWithBlockMarkdown,
+	theme,
+	vtSubTurnPrefix,
+	vtTurnLabel,
+} from "../theme/theme.ts";
 import { createMarkdownTransform } from "./markdown-transform.ts";
 
 const OSC133_ZONE_START = "\x1b]133;A\x07";
@@ -156,12 +163,23 @@ export class AssistantMessageComponent extends Container {
 				// Assistant text messages with no background - trim the text
 				// Set paddingY=0 to avoid extra spacing before tool executions
 				const text = content.text.trim();
+				// In vt mode each spoken prose run opens with the ASSISTANT> sentinel. Put
+				// it inline with the first line when the content is prose, but on its own
+				// line when the content opens with block markdown (code fence, heading,
+				// table, ...): an inline sentinel would break a fence that must start at
+				// column 0 and leak it as literal text.
+				let proseText = text;
+				if (isVtMarkdownTheme(this.markdownTheme)) {
+					proseText = startsWithBlockMarkdown(text)
+						? `${vtTurnLabel("assistant")}\n${text}`
+						: `${vtTurnLabel("assistant")} ${text}`;
+				}
 				addVisibleChild(
 					markdownBlock(
 						"text",
-						text,
+						proseText,
 						() =>
-							new Markdown(text, this.outputPad, 0, this.markdownTheme, undefined, {
+							new Markdown(proseText, this.outputPad, 0, this.markdownTheme, undefined, {
 								transform: createMarkdownTransform(
 									"assistant",
 									() => this.isStreaming,
@@ -197,20 +215,25 @@ export class AssistantMessageComponent extends Container {
 					continue;
 				}
 				const thinking = thinkingBlocks.join("\n\n");
+				const vtMode = isVtMarkdownTheme(this.markdownTheme);
+				// In vt mode the thinking voice opens with its own sentinel,
+				// ASSISTANT (THINKING)>, uniform with USER>/ASSISTANT>. The prompt alone
+				// says who speaks and in what capacity; the content flows bare underneath.
+				const thinkingText = vtMode ? vtSubTurnPrefix("thinking") + thinking : thinking;
 				const thinkingComponent = hidden
 					? new Text(theme.italic(theme.fg("thinkingText", this.hiddenThinkingLabel)), this.outputPad, 0)
 					: markdownBlock(
 							"thinking",
-							thinking,
+							thinkingText,
 							() =>
 								new Markdown(
-									thinking,
+									thinkingText,
 									this.outputPad,
 									0,
 									this.markdownTheme,
 									{
 										color: (text: string) => theme.fg("thinkingText", text),
-										italic: true,
+										italic: !vtMode,
 									},
 									{
 										transform: createMarkdownTransform(

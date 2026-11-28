@@ -1109,3 +1109,235 @@ export function getSettingsListTheme(): SettingsListTheme {
 		hint: (text: string) => theme.fg("dim", text),
 	};
 }
+
+// =============================================================================
+// Plain-text VT theme
+// =============================================================================
+// A reinterpretation of the chat harness for a plain-text virtual terminal
+// (e.g. FreeBSD vt(4), serial consoles, `script` logs). Such renderers have no
+// italic, no dim, no truecolor, and only a 1-bit glyph grid. Rich terminals
+// signal meaning with SGR attributes that vanish there, collapsing every
+// semantic layer into an undifferentiated wall of text.
+//
+// This theme preserves the *signal* by translating it into vt's actual
+// vocabulary: explicit character markers in the text stream. Nothing here
+// relies on color, slant, or intensity. The markers are semantically honest
+// and survive `script`, serial consoles, and copy/paste round-trips.
+//
+// Marker language (chosen for honest meaning, not decoration):
+//   headings      ## TEXT ##        structural anchor
+//   bold          **text**          kept (readable as strong)
+//   italic        ‹text›            single guillemets = soft emphasis
+//   underline     _text_            kept (readable as emphasis)
+//   strikethrough ~text~            tilde = struck/void
+//   inline code   `text`            kept (backtick = literal)
+//   code block    ┌─lang─┐/└────┘   fenced box, body indented
+//   quote         │ line            bar = quoted/foreign voice
+//   list bullet   • 1.              kept
+//   link          text <url>        explicit target
+//   hr            ═════════         section break
+//
+// Role boundaries and tool events are handled by the companion markers in
+// user-message / assistant-message / tool-execution (see vtText wiring).
+// =============================================================================
+
+const VT_WIDTH = 60;
+
+/**
+ * The heading renderer wraps heading text in bold and underline. Inside a
+ * typed box those are redundant decoration, so unwrap them to leave clean
+ * text. Repeated to unwind nesting like **_Text_** -> _Text_ -> Text.
+ * Inline code (backticks) and other markers are left intact.
+ */
+function stripHeadingEmphasis(text: string): string {
+	let prev: string;
+	do {
+		prev = text;
+		text = text.replace(/\*\*(.+?)\*\*/g, "$1").replace(/_(.+?)_/g, "$1");
+	} while (text !== prev);
+	return text;
+}
+
+// A boxed structural block: ┌ type ──...─┐ / │ content ... / └────...────┘
+// Used only where content's structure is non-obvious (code, table, heading,
+// quote, tool). Plain prose is left bare — decoration is earned by novelty.
+function vtBox(type: string, bodyLines: string[]): string {
+	const top = `┌ ${type} ${"─".repeat(Math.max(0, VT_WIDTH - type.length - 3))}`;
+	const bottom = `└${"─".repeat(VT_WIDTH - 1)}`;
+	const body = bodyLines.map((l) => `│ ${l}`.trimEnd());
+	return ["", top, ...body, bottom, ""].join("\n");
+}
+
+const vt = {
+	// Structural: wrap non-prose content in a typed box so it is never ambiguous.
+	// The box already signals "this is a heading"; the renderer additionally wraps
+	// heading text in bold/underline, which is redundant decoration here. Strip
+	// those emphasis wrappers so the box body is clean (keep inline code/links).
+	heading: (text: string) => vtBox("heading", [stripHeadingEmphasis(text)]),
+	// Thematic break inside content: a light rule. The heavy ═══ rule is reserved
+	// for turn boundaries, so an in-content shift is deliberately cheaper — same
+	// word, different weight, no collision.
+	hr: (_text: string) => `\n${"─".repeat(VT_WIDTH)}\n`,
+
+	// Inline emphasis: distinct glyphs per signal, so no two collapse together.
+	bold: (text: string) => `**${text}**`,
+	italic: (text: string) => `‹${text}›`,
+	underline: (text: string) => `_${text}_`,
+	strikethrough: (text: string) => `~${text}~`,
+	code: (text: string) => `\`${text}\``,
+
+	// Links: spell the target explicitly instead of relying on hover/color.
+	link: (text: string) => text,
+	linkUrl: (url: string) => ` <${url}>`,
+
+	// Code blocks are just text — the model's fence (```lang) IS the marker, so
+	// no re-boxing. codeBlockBorder passes the fence through unchanged. The only
+	// addition to plain markdown is highlighting, which highlightCode applies to
+	// the body where the renderer supports it (ornament on top of structure).
+	codeBlock: (text: string) => text,
+	codeBlockIndent: "",
+	codeBlockBorder: (fence: string) => fence,
+	highlightCode,
+
+	quote: (text: string) => text,
+	quoteBorder: (_text: string) => "│ ",
+
+	listBullet: (text: string) => text,
+};
+
+/**
+ * Markdown theme that spells every semantic signal with plain-text markers
+ * instead of SGR. Enable with the `vtText` setting (or PI_VT_TEXT=1).
+ */
+/** Marker key so callers can detect a vt theme instance without importing the module graph. */
+const VT_THEME_MARKER = Symbol.for("pi.vtMarkdownTheme");
+
+export function getVtMarkdownTheme(): MarkdownTheme {
+	return {
+		heading: vt.heading,
+		link: vt.link,
+		linkUrl: vt.linkUrl,
+		code: vt.code,
+		codeBlock: vt.codeBlock,
+		codeBlockBorder: vt.codeBlockBorder,
+		quote: vt.quote,
+		quoteBorder: vt.quoteBorder,
+		hr: vt.hr,
+		listBullet: vt.listBullet,
+		bold: vt.bold,
+		italic: vt.italic,
+		underline: vt.underline,
+		strikethrough: vt.strikethrough,
+		// Code blocks are plain fenced markdown (the fence is the marker); the only
+		// addition is syntax highlighting, which is ornament layered on top and
+		// degrades to plain text where the renderer can't show color.
+		highlightCode: vt.highlightCode,
+		codeBlockIndent: vt.codeBlockIndent,
+		[VT_THEME_MARKER]: true,
+	} as MarkdownTheme;
+}
+
+/** True when a MarkdownTheme was produced by getVtMarkdownTheme(). */
+export function isVtMarkdownTheme(t: MarkdownTheme): boolean {
+	return (t as unknown as Record<symbol, unknown>)[VT_THEME_MARKER] === true;
+}
+
+/** Prefix every non-empty line of a block (used to mark a voice, e.g. # for thought). */
+/**
+ * True when text opens with block-level markdown that must start at column 0
+ * to parse (code fence, ATX heading, table, blockquote, thematic break, list,
+ * indented code). Prepending a sentinel inline to these would break parsing and
+ * leak the marker as literal text.
+ */
+export function startsWithBlockMarkdown(text: string): boolean {
+	const first = text.split("\n", 1)[0] ?? "";
+	return /^[ \t]*(```|~~~|#{1,6} |\||>|[-*+] |\d+\. |={2,}$|-{2,}$|_{2,}$)/.test(first);
+}
+
+export function prefixLines(text: string, prefix: string): string {
+	return text
+		.split("\n")
+		.map((line) => (line.trim() ? prefix + line : line))
+		.join("\n");
+}
+
+/**
+ * Transaction and turn sentinels, shell-style.
+ *
+ * A transaction is the user's request plus the assistant's complete response —
+ * an atomic request/response exchange, bounded by the heavy rule. A turn is
+ * each voice's utterance *within* a transaction: USER> and ASSISTANT> mark
+ * turns (who holds the floor). The rule marks transactions; the prompts mark
+ * turns. Two structural levels, two markers, no collision.
+ *
+ *   ═══════...══════   (transaction boundary)
+ *   USER> input text          <- turn (user holds the floor)
+ *
+ *   ASSISTANT> reply text     <- turn (assistant holds the floor)
+ *   ...blocks flow bare...
+ *   ═══════...══════   (next transaction boundary)
+ *
+ * Prose stays bare — only structurally-novel content gets a box.
+ */
+export function vtTransactionRule(): string {
+	return "═".repeat(VT_WIDTH);
+}
+
+/**
+ * The sentinel label (e.g. "USER>", "ASSISTANT>"), set bold.
+ *
+ * Design principle: structure comes first, boldness is an addition. The `>`
+ * and the word are the real marker in the character stream and must stand
+ * alone; bold is optional reinforcement layered on top. We develop as if bold
+ * renders (in case a future font provides real bold glyphs), but nothing may
+ * depend on it — the sentinel is fully legible with the SGR stripped.
+ *
+ * Note: vt(4) currently renders SGR 1 as a brightened foreground
+ * (TCOLOR_LIGHT), not heavier strokes. That is fine: the text carries the
+ * meaning, the brightness just draws the eye where the theme allows.
+ */
+export function vtTurnLabel(role: "user" | "assistant"): string {
+	return theme.bold(role === "user" ? "USER>" : "ASSISTANT>");
+}
+
+/**
+ * Prefix marking where a voice takes the floor. The transaction rule appears
+ * once, at the start of a transaction (before USER>). ASSISTANT> opens bare — it
+ * is the second turn of the same transaction, so no rule precedes it.
+ */
+export function vtTurnPrefix(role: "user" | "assistant"): string {
+	if (role === "user") {
+		// New transaction: boundary rule, then the user's turn.
+		return `\n${vtTransactionRule()}\n${vtTurnLabel("user")} `;
+	}
+	// Assistant's turn within the current transaction: blank line + speaker prompt.
+	return `\n\n${vtTurnLabel("assistant")} `;
+}
+
+/** A transaction closes at the next USER> boundary; no trailing rule needed. */
+export function vtTurnSuffix(role: "user" | "assistant"): string {
+	return "";
+}
+
+/**
+ * A sub-turn sentinel: a mode of the assistant's voice (thinking, error).
+ * The parenthetical says which mode, so the prompt alone tells you who speaks
+ * and in what capacity — uniform with USER>/ASSISTANT>. The label is bolded as
+ * reinforcement; the text itself is the real marker.
+ *
+ *   ASSISTANT (THINKING)> internal monologue...
+ *   ASSISTANT (ERROR)>    failure...
+ */
+export function vtSubTurnPrefix(mode: "thinking" | "error"): string {
+	return `\n\n${theme.bold(`ASSISTANT (${mode.toUpperCase()})>`)} `;
+}
+
+/**
+ * Tool-call sentinel: ASSISTANT (TOOL <name>)>. Names the tool in the prompt
+ * itself, so the sentinel says who speaks, how, and which tool — before any
+ * content. The invocation and result follow as the sub-turn's content, on the
+ * lines below the prompt.
+ */
+export function vtToolSentinel(toolName: string): string {
+	return `\n${theme.bold(`ASSISTANT (TOOL ${toolName})>`)}`;
+}

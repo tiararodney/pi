@@ -17,7 +17,7 @@ export type { ToolRenderers };
 
 import { formatToolCallWithArgs, getTextOutput as getRenderedTextOutput } from "../../../core/tools/render-utils.ts";
 import { ensurePngTranscoder } from "../../../utils/image-convert.ts";
-import { theme } from "../theme/theme.ts";
+import { theme, vtToolSentinel } from "../theme/theme.ts";
 import { keyHint, keyText } from "./keybinding-hints.ts";
 
 const FALLBACK_PREVIEW_LINES = 10;
@@ -26,6 +26,32 @@ export interface ToolExecutionOptions {
 	showImages?: boolean;
 	imageWidthCells?: number;
 	outputPad?: number;
+}
+
+/**
+ * Renders a child component with a sentinel string folded onto its first line,
+ * e.g. ASSISTANT (TOOL bash)> echo yo — the prompt and the invocation share a
+ * line, the way USER> and its input do. Keeps the call from dangling under the
+ * sentinel on a line of its own.
+ */
+class SentinelPrefixed implements Component {
+	private sentinel: string;
+	private child: Component;
+	constructor(sentinel: string, child: Component) {
+		this.sentinel = sentinel;
+		this.child = child;
+	}
+	invalidate(): void {
+		this.child.invalidate();
+	}
+	render(width: number): readonly string[] {
+		const lines = this.child.render(width);
+		if (lines.length === 0) return [this.sentinel];
+		const [first, ...rest] = lines;
+		// Fold the sentinel onto the child's first line; strip the child's leading pad
+		// so the invocation sits flush after the prompt.
+		return [this.sentinel + first.replace(/^ +/, ""), ...rest];
+	}
 }
 
 export class ToolExecutionComponent extends Container {
@@ -296,19 +322,25 @@ export class ToolExecutionComponent extends Container {
 			}
 			renderContainer.clear();
 
+			// In vt mode the tool call opens with the ASSISTANT (TOOL <name>)> sentinel,
+			// folded onto the invocation's first line (see SentinelPrefixed). Structure
+			// first: the sentinel alone says who speaks, how, and which tool.
+			const vtSentinel = process.env.PI_VT_TEXT === "1" ? vtToolSentinel(this.toolName) : undefined;
+			const wrapCall = (c: Component): Component => (vtSentinel ? new SentinelPrefixed(vtSentinel, c) : c);
+
 			const callRenderer = this.getCallRenderer();
 			if (!callRenderer) {
-				renderContainer.addChild(this.createResultRegion(this.createCallFallback()));
+				renderContainer.addChild(this.createResultRegion(wrapCall(this.createCallFallback())));
 				hasContent = true;
 			} else {
 				try {
 					const component = callRenderer(this.args, theme, this.getRenderContext(this.callRendererComponent));
 					this.callRendererComponent = component;
-					renderContainer.addChild(this.createResultRegion(component));
+					renderContainer.addChild(this.createResultRegion(wrapCall(component)));
 					hasContent = true;
 				} catch {
 					this.callRendererComponent = undefined;
-					renderContainer.addChild(this.createResultRegion(this.createCallFallback()));
+					renderContainer.addChild(this.createResultRegion(wrapCall(this.createCallFallback())));
 					hasContent = true;
 				}
 			}

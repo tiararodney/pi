@@ -204,6 +204,7 @@ import {
 	getAvailableThemesWithPaths,
 	getEditorTheme,
 	getMarkdownTheme,
+	getVtMarkdownTheme,
 	getThemeByName,
 	onThemeChange,
 	SYSTEM_THEME_NAME,
@@ -1557,6 +1558,15 @@ export class InteractiveMode {
 	}
 
 	private getMarkdownThemeWithSettings(): MarkdownTheme {
+		if (this.settingsManager.getVtText()) {
+			const vtTheme = getVtMarkdownTheme();
+			// Keep the box body aligned under the ┌ top edge: prefix with │ . An
+			// explicit user codeBlockIndent still wins if they set one.
+			const indent = this.settingsManager.hasCodeBlockIndent()
+				? this.settingsManager.getCodeBlockIndent()
+				: (vtTheme.codeBlockIndent ?? "│ ");
+			return { ...vtTheme, codeBlockIndent: indent };
+		}
 		return {
 			...getMarkdownTheme(),
 			codeBlockIndent: this.settingsManager.getCodeBlockIndent(),

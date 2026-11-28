@@ -22,7 +22,9 @@ function formatShellCall(args: { command?: string; timeout?: number } | undefine
 	const timeout = args?.timeout as number | undefined;
 	const timeoutSuffix = timeout ? theme.fg("muted", ` (timeout ${timeout}s)`) : "";
 	const commandDisplay = command === null ? invalidArgText(theme) : command ? command : theme.fg("toolOutput", "...");
-	return theme.fg("toolTitle", theme.bold(`${prompt} ${commandDisplay}`)) + timeoutSuffix;
+	// No tool-name/prompt label: the ASSISTANT (TOOL bash)> sentinel already names
+	// the tool. This line is just the invocation content (the command).
+	return `${commandDisplay}${timeoutSuffix}`;
 }
 function rebuildBashResultRenderComponent(
 	component: Container,
@@ -56,7 +58,7 @@ function rebuildBashResultRenderComponent(
 			.join("\n");
 
 		if (options.expanded) {
-			component.addChild(new Text(`\n${styledOutput}`, 0, 0));
+			component.addChild(new Text(styledOutput, 0, 0));
 		} else {
 			component.addChild(new Spacer(1));
 			component.addChild(
@@ -88,10 +90,10 @@ function rebuildBashResultRenderComponent(
 				);
 			}
 		}
-		component.addChild(new Text(`\n${theme.fg("warning", `[${warnings.join(". ")}]`)}`, 0, 0));
+		component.addChild(new Text(theme.fg("warning", `[${warnings.join(". ")}]`), 0, 0));
 	}
 
-	if (timerText) component.addChild(new Text(`\n${theme.fg("muted", timerText)}`, 0, 0));
+	if (timerText) component.addChild(new Text(theme.fg("muted", timerText), 0, 0));
 }
 
 /** Shell renderers are shared by bash and powershell, which differ only in the prompt they display. */

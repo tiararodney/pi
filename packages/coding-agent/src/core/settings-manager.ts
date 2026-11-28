@@ -1428,6 +1428,17 @@ export class SettingsManager {
 		return this.settings.markdown?.codeBlockIndent ?? SETTINGS_DEFAULTS.markdown.codeBlockIndent;
 	}
 
+	hasCodeBlockIndent(): boolean {
+		return this.settings.markdown?.codeBlockIndent !== undefined;
+	}
+
+	getVtText(): boolean {
+		// Env override lets you try it without touching settings: PI_VT_TEXT=1
+		if (process.env.PI_VT_TEXT === "1") return true;
+		if (process.env.PI_VT_TEXT === "0") return false;
+		return this.settings.markdown?.vtText ?? SETTINGS_DEFAULTS.markdown.vtText;
+	}
+
 	getMermaidRenderingMode(): MermaidRenderingMode {
 		const mode = this.settings.markdown?.mermaid;
 		return mode === "off" || mode === "final" ? mode : SETTINGS_DEFAULTS.markdown.mermaid;

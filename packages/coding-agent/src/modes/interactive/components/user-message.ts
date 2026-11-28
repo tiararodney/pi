@@ -1,6 +1,11 @@
 import { Container, Markdown, type MarkdownTheme } from "@earendil-works/pi-tui";
 import type { MarkdownTransformer } from "../../../core/extensions/types.ts";
-import { getMarkdownTheme, theme } from "../theme/theme.ts";
+import {
+	getMarkdownTheme,
+	isVtMarkdownTheme,
+	theme,
+	vtTurnPrefix,
+} from "../theme/theme.ts";
 import { createMarkdownTransform } from "./markdown-transform.ts";
 
 const OSC133_ZONE_START = "\x1b]133;A\x07";
@@ -28,7 +33,7 @@ export class UserMessageComponent extends Container {
 		timestamp?: string,
 	) {
 		super();
-		this.text = text;
+		this.text = isVtMarkdownTheme(markdownTheme) ? vtTurnPrefix("user") + text : text;
 		this.markdownTheme = markdownTheme;
 		this.outputPad = outputPad;
 		this.markdownTransformers = markdownTransformers;
